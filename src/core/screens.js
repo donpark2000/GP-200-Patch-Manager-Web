@@ -195,3 +195,43 @@ export function templateMarks(slots, plan) {
   for (const it of plan?.items ?? []) marks.set(it.slot, "over");
   return marks;
 }
+
+/** A write that didn't finish: where it stopped. Verified patches passed;
+ *  the one being written when the pedal went has no verdict (found on the
+ *  real pedal, 2026-12-11, in the GP-200 & GP-50 app). */
+function stoppedText({ out, total, labelOf }) {
+  const done = out.results.length;
+  if (out.cancelled && !out.stopped) {
+    return `Stopped after ${done} of ${total}, all verified; the rest were not written.`;
+  }
+  const rest = done + (out.unconfirmed ? 1 : 0) < total;
+  const why = out.stopped ? `: ${out.stopped}` : "";
+  const head = done ? `Stopped after ${done} of ${total}, all verified${why}.` : `Stopped${why}.`;
+  if (out.unconfirmed) return `${head} ${labelOf(out.unconfirmed.slot)} wasn't confirmed${rest ? "; the rest were not written" : ""}.`;
+  return `${head} ${done ? "The rest were not written." : "Nothing was written."}`;
+}
+
+/**
+ * The progress line's result of a restore or Template write.
+ * @param {object} o
+ * @param {"restore"|"template"} o.job
+ * @param {{results: object[], failed: object[], cancelled: boolean, stopped: string|null, unconfirmed: object|null}} o.out writeSlots' result
+ * @returns {{text: string, kind: "done"|"failed"}}
+ */
+export function writeResultText({ job, out, total, labelOf, doneText, secs }) {
+  const done = out.results.length;
+  if (out.failed.length) {
+    const early = out.unconfirmed
+      ? ` Stopped early: ${out.stopped}. ${labelOf(out.unconfirmed.slot)} wasn't confirmed` +
+        `${done + 1 < total ? "; the rest were not written" : ""}.`
+      : out.stopped ? ` Stopped early: ${out.stopped}; the rest were not written.`
+      : out.cancelled ? " Stopped early; the rest were not written." : "";
+    return {
+      kind: "failed",
+      text: `${job === "restore" ? "Restored" : "Wrote"} ${done} of ${total}: ${done - out.failed.length} verified, ` +
+        `${out.failed.length} NOT verified (${out.failed.map((r) => labelOf(r.slot)).join(", ")}; marked in red, see Help).` + early,
+    };
+  }
+  if (out.stopped || out.unconfirmed || out.cancelled) return { kind: "failed", text: stoppedText({ out, total, labelOf }) };
+  return { kind: "done", text: `${doneText}, all verified, in ${secs} s.` };
+}

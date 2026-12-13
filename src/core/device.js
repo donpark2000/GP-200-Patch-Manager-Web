@@ -87,6 +87,9 @@ export const isFastTiming = (timing) => timing.readBackLimitMs !== undefined;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Why anything asked of a closed connection fails (its pedal was unplugged or disconnected). */
+export const CLOSED = "the connection was closed";
+
 /** The fixed pauses in one write with `timing` (the read-back comes on top). */
 export function plannedWriteMs({ chunkGapMs, settleMs, presetChangeMs }) {
   return 7 * chunkGapMs + settleMs + presetChangeMs;
@@ -147,15 +150,26 @@ export class GP200 {
     this.attempts = attempts;
     this.timing = timing;
     this._waiter = null;
+    this.closed = false;
     this.input.onmidimessage = (e) => this._onMessage(e.data);
   }
 
+  /** Once closed, the request in progress and every later one fails at once,
+   *  so a write or a read stops instead of timing out patch by patch. */
   close() {
+    this.closed = true;
     this.input.onmidimessage = null;
-    if (this._waiter) this._finish(this._waiter);
+    const w = this._waiter;
+    if (!w) return;
+    clearTimeout(w.timer);
+    this._waiter = null;
+    w.reject(new Error(CLOSED));
   }
 
-  /** Identity query + enter editor mode, as the CLI does on every connect. */
+  /**
+   * Identity query + enter editor mode, as the CLI does on every connect.
+   * @returns {Promise<boolean>} whether the pedal answered the identity query
+   */
   async connect() {
     const reply = await this._request(buildIdentityQuery(), SUB_IDENTITY_REPLY, 1);
     if (reply.length) {
@@ -168,6 +182,7 @@ export class GP200 {
     }
     this._send(buildEnterEditorMode());
     await sleep(100);
+    return reply.length > 0;
   }
 
   /**
@@ -227,7 +242,12 @@ export class GP200 {
     let v;
     if (isFastTiming(this.timing)) {
       v = await this.verifyUntilMatch(slot, fileBytes, skeleton);
-      await this.selectSlot(slot);
+      // Unplugged after the patch was verified: it still counts as written.
+      try {
+        await this.selectSlot(slot);
+      } catch (e) {
+        if (!this.closed || !v.ok) throw e;
+      }
     } else {
       await this.selectSlot(slot);
       v = await this.verifyWrite(slot, fileBytes, skeleton);
@@ -397,6 +417,7 @@ export class GP200 {
   }
 
   _send(msg) {
+    if (this.closed) throw new Error(CLOSED);
     this.log.debug(`-> ${describeMessage(msg)}`);
     this.output.send(msg);
   }
@@ -406,7 +427,7 @@ export class GP200 {
   _request(msg, sub, want, timeoutMs = this.timeoutMs) {
     if (this._waiter) throw new Error("another request is already in progress");
     return new Promise((resolve, reject) => {
-      const w = { sub, want, chunks: [], offsets: new Set(), other: 0, resolve, started: performance.now() };
+      const w = { sub, want, chunks: [], offsets: new Set(), other: 0, resolve, reject, started: performance.now() };
       w.timer = setTimeout(() => {
         this.log.debug(`(timed out after ${timeoutMs} ms: ${w.chunks.length}/${want} matched, ${w.other} other message(s))`);
         this._finish(w);
@@ -466,4 +487,20 @@ export class GP200 {
  *  names containing both "gp" and "200", as the CLI's auto-detect does. */
 export function findGp200Ports(ports) {
   return [...ports].filter((p) => /gp/i.test(p.name) && /200/.test(p.name));
+}
+
+/**
+ * Connect, and count the pedal as connected only once it answers: its
+ * identity reply or, failing that, a read of 1-A (it used to go ahead with
+ * neither; fixed in the GP-200 & GP-50 app, 2026-12-07).
+ * @param {GP200} device
+ */
+export async function connectAnswering(device) {
+  if (await device.connect()) return;
+  try {
+    await device.readDump(0);
+    device.log.info("The GP-200 answered a read of 1-A");
+  } catch (err) {
+    throw new Error(`The GP-200 didn't answer: ${err.message}`);
+  }
 }

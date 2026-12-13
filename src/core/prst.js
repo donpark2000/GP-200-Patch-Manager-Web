@@ -71,6 +71,26 @@ export function validateSkeleton(bytes) {
   return bytes;
 }
 
+// Style (0x3C): an index into Valeton's 20-entry list (Metal ... Acoustic,
+// then User 1-8). The pedal keeps any byte, but a value past the list crashes
+// Valeton's GP-200 software whenever the patch is on the pedal (journal
+// 2026-12-09, glitch test). Style changes no sound and shows only there, so a
+// value past the list is written as 0 ("-") and the user is told (developer).
+export const STYLE_OFF = 0x3c;
+export const STYLE_COUNT = 20;
+export const styleResetNote = (n) => `Style ${n} isn't in Valeton's list (it crashes Valeton's editor); written as none.`;
+
+/** A GP-200 .prst with a Style past the list gets a copy with Style 0;
+ *  returns { data, style } where style is the old value, or null if kept. */
+export function resetBadStyle(data) {
+  const n = data[STYLE_OFF];
+  if (n < STYLE_COUNT) return { data, style: null };
+  const out = Uint8Array.from(data);
+  out[STYLE_OFF] = 0;
+  writeChecksum(out);
+  return { data: out, style: n };
+}
+
 /** Is this a plausible .prst file? (Same test the CLI's upload uses.) */
 export function isPrst(bytes) {
   return bytes.length === PRST_LEN && bytes[0] === 0x54 && bytes[1] === 0x53 && bytes[2] === 0x52 && bytes[3] === 0x50;
@@ -132,11 +152,29 @@ export function describeOffset(off) {
   return "other";
 }
 
-/** Overlay a device dump onto the skeleton's content region; recompute the checksum. */
+// Valeton's file header for the patch data: tag "PARM" (stored as "MRAP",
+// like "TSRP" at 0x00) and its length, 0x494, as in every file Valeton's
+// editor exports. The dump's first 6 bytes land here in the overlay and
+// overwrite it; without it Valeton's editor can't import the file (it crashes
+// or writes junk; journal 2026-12-10, "Confirmed: the missing PARM header").
+// The upload starts at 0x2E, so the pedal never sees these bytes. A recorded
+// exception to the CLI's format (DESIGN.md, "Parity with the CLI").
+export const PARM_HEADER_OFF = 0x28;
+export const PARM_HEADER = Uint8Array.of(0x4d, 0x52, 0x41, 0x50, 0x94, 0x04);
+
+/** True if the file has Valeton's PARM header at 0x28 (files from Valeton's
+ *  editor, and ours from 2026-12-10 on; older backups of ours don't). */
+export function hasParmHeader(fileBytes) {
+  return PARM_HEADER.every((b, i) => fileBytes[PARM_HEADER_OFF + i] === b);
+}
+
+/** Overlay a device dump onto the skeleton's content region, put Valeton's
+ *  PARM header back over the dump's first bytes, recompute the checksum. */
 export function buildPrstFromDump(decoded, skeleton) {
   const out = Uint8Array.from(skeleton);
   const end = Math.min(CONTENT_FILE_START + decoded.length, CHECKSUM_OFF);
   out.set(decoded.subarray(0, end - CONTENT_FILE_START), CONTENT_FILE_START);
+  out.set(PARM_HEADER, PARM_HEADER_OFF);
   writeChecksum(out);
   return out;
 }

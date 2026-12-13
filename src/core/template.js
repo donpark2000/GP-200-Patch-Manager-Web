@@ -11,7 +11,7 @@
 // the meantime is never overwritten as "empty". The write itself is the
 // restore's (upload.js writeSlots): same verify, same pacing.
 
-import { findIrNamDependencies, isPrst, prstFileName, CONTENT_FILE_START } from "./prst.js";
+import { findIrNamDependencies, isPrst, prstFileName, CONTENT_FILE_START, resetBadStyle, styleResetNote } from "./prst.js";
 import { readSlots } from "./export.js";
 import { slotToLabel } from "./slots.js";
 
@@ -20,6 +20,12 @@ import { slotToLabel } from "./slots.js";
 export const EMPTY_PATCH_NAME = "It's GP-200";
 
 export const isEmptyPatchName = (name) => name === EMPTY_PATCH_NAME;
+
+/** Said when a zip is chosen (even one holding a single patch), in place of
+ *  "not a valid .prst file", which doesn't say what to do (found on the
+ *  real pedals, 2026-12-11, in the GP-200 & GP-50 app). By content. */
+export const ZIP_MESSAGE = "That's a zip. Template needs one .prst file; unzip it and choose one.";
+const isZip = (d) => d[0] === 0x50 && d[1] === 0x4b && (d[2] === 0x03 || d[2] === 0x05);
 
 /**
  * Which slots of `slots` get the template, and which are kept.
@@ -31,9 +37,11 @@ export const isEmptyPatchName = (name) => name === EMPTY_PATCH_NAME;
  */
 export function planTemplate(file, slots, nameOf, mode = "empty") {
   if (mode !== "empty" && mode !== "all") throw new RangeError(`unknown template mode "${mode}"`);
-  if (!isPrst(file.data)) throw new Error(`${file.name} is not a valid .prst file.`);
+  if (!isPrst(file.data)) throw new Error(isZip(file.data) ? ZIP_MESSAGE : `${file.name} is not a valid .prst file.`);
   const patchName = prstFileName(file.data);
   const irNam = findIrNamDependencies(file.data.subarray(CONTENT_FILE_START));
+  // A Style past Valeton's list is written as 0 (prst.js resetBadStyle).
+  const { data, style: styleReset } = resetBadStyle(file.data);
   const items = [];
   const kept = [];
   const unread = [];
@@ -46,11 +54,11 @@ export function planTemplate(file, slots, nameOf, mode = "empty") {
     // A slot whose name couldn't be read isn't known to be empty, so the
     // default mode keeps it; "every slot" writes it, as the CLI does.
     const write = mode === "all" || isEmptyPatchName(current);
-    if (write) items.push({ fileName: file.name, data: file.data, slot, label, patchName, irNam, replaces: current });
+    if (write) items.push({ fileName: file.name, data, slot, label, patchName, irNam, replaces: current });
     else kept.push({ slot, label, name: current });
   }
   return {
-    fileName: file.name, patchName, irNam, mode, slots: [...slots], items, kept, unread,
+    fileName: file.name, patchName, irNam, styleReset, mode, slots: [...slots], items, kept, unread,
     counts: { slots: slots.length, empty, users: slots.length - empty - unread.length, write: items.length, keep: kept.length },
   };
 }
@@ -74,6 +82,7 @@ export function templateWarnings(plan) {
     out.push(`${plan.unread.length} slot(s) couldn't be read, so it isn't known what they hold: ${plan.unread.join(", ")}. ` +
       (plan.mode === "all" ? "\"Every slot\" overwrites them anyway." : "They are kept."));
   }
+  if (plan.styleReset !== null && plan.items.length) out.push(styleResetNote(plan.styleReset));
   if (plan.irNam.length && plan.items.length) {
     out.push(`This patch uses User-IR/SnapTone (NAM) slots (${plan.irNam.join(", ")}). A patch only stores the slot ` +
       "NUMBER, so it will sound right only if the same IR/NAM is loaded in that same slot on this pedal.");

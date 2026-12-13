@@ -2930,3 +2930,32 @@ sideways scroll. Server stopped.
 dashboard (Web-Games' lesson: GoatCounter drops a trailing slash, so
 home shows as `/GP-200-Patch-Manager-Web`; still to see whether it
 keeps the `#screen` part of a landing).
+
+## 2026-12-12: Fixes brought over from the GP-200 & GP-50 Patch Manager (developer: "Yes start fixes")
+
+Work on this app moved to `donpark2000/GP-200-GP-50-Patch-Manager` on
+2026-12-06; its journal (2026-12-07 to 2026-12-12) has the findings and the
+evidence. The developer asked to bring this app and the CLI up to date
+"without leaving bugs or limitations we already know need to be fixed".
+Ported here (DESIGN.md, "Fixes brought over"): the PARM header, Style 20+
+written as 0, a cut write stopping at once (`device.js` `close()` fails
+every request, `upload.js` stops and returns `stopped`/`unconfirmed`,
+`screens.js` `writeResultText`, `app.js` binds a write to the pedal its
+confirmation was for), connected only once the pedal answers
+(`connectAnswering`), the Template zip message. Test helpers: the fake
+pedal and `baseDump()` start every dump with a real dump's 6 bytes.
+- **Tests:** `tests/backported-fixes.test.js`, 15; suite 180 pass (165
+  before). Each fix taken out alone made its tests fail; the three layers
+  of the cut-write fix each stop it alone, and all three taken out made the
+  unplug tests time out (5 s), as the old code waits out its read timeouts.
+- **In the browser** (`?dev&fake` on localhost, `fakeUnplug()` added for
+  this): the Style note on Restore before writing; an unplug with the
+  confirmation open cancelled it, nothing written; an unplug in the third
+  of five patches (CLI pacing) stopped 1.06 s later, "Stopped after 2 of 5,
+  all verified: the connection was closed. 60-C wasn't confirmed; the rest
+  were not written." on the welcome panel, file and start slot kept, and the
+  retry verified 5 of 5; the zip message on Template. No console errors.
+- **On the real pedal:** `prst.js` is now byte-identical to the GP-200 &
+  GP-50 app's, whose backups match the fixed CLI's export of the same slots
+  byte for byte (2026-12-12) and import into Valeton's editor (2026-12-10).
+
