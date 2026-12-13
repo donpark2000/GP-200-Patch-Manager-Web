@@ -6,6 +6,16 @@ patches** over USB-MIDI. It's the web companion to the command-line
 
 **Open the app: <https://donpark2000.github.io/GP-200-Patch-Manager-Web/>**
 
+## No further development
+
+No further development or bug fixing is planned for this app. It has been
+superseded by the **[GP-200 & GP-50 Patch Manager](https://github.com/donpark2000/GP-200-GP-50-Patch-Manager)**
+([open it](https://donpark2000.github.io/GP-200-GP-50-Patch-Manager/)), which does everything this app does, for the
+GP-200 and the GP-50, and copies patches between the two.
+
+This app stays here as it is. You're welcome to use it and to open issues,
+but there are no plans to change it.
+
 **Tested with one pedal: a GP-200 on firmware 1.8.0.** Other firmware
 versions and the other pedals in the GP-200 family (such as the GP-200LT
 and GP-200JR, which are said to use the same patch files) haven't been

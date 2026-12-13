@@ -241,7 +241,9 @@ to be designed.
     list can't be read again after a write): the panel comes back with
     the reason under "Connect to pedal". That is the only way to
     reconnect; the header's "Reconnect" was dropped (developer: never
-    needed).
+    needed). A write the unplug cuts stops at once and puts its result
+    there; a confirmation still open is cancelled (see "Fixes brought
+    over").
 - **Header:** "GP-200 Patch Manager" (a link to the home page), the screen
   links, and whether the pedal is connected.
 - **Text sizes:** page text 16 px, controls 15 px, the list 14 px when 8
