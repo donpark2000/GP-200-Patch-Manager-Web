@@ -94,6 +94,12 @@ test("index.html: every link to another site opens in a new tab", () => {
   }
 });
 
+test("index.html: Home says the app is no longer developed and links its successor (developer, 2026-12-12)", () => {
+  const html = readFileSync(join(REPO, "index.html"), "utf8");
+  const welcome = html.slice(html.indexOf('id="scr-connect"'), html.indexOf('id="connect-area"'));
+  assert.match(welcome, /<p class="superseded" id="superseded"><b>No longer developed:<\/b> use the\s+<a href="https:\/\/donpark2000\.github\.io\/GP-200-GP-50-Patch-Manager\/"[^>]*>GP-200 &amp; GP-50 Patch Manager<\/a>/);
+});
+
 test("index.html: the title links home, and there is no Reconnect button", () => {
   const html = readFileSync(join(REPO, "index.html"), "utf8");
   assert.match(html, /<h1><a href="#home"[^>]*>GP-200 Patch Manager<\/a><\/h1>/);

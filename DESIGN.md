@@ -445,6 +445,9 @@ brought back here, and the CLI got the first two as well (developer,
   of 1-A.
 - **Template given a zip** says to unzip it and choose one `.prst`.
 
+**No longer developed** (developer, 2026-12-12): Home's first line says so
+and links the GP-200 & GP-50 Patch Manager (the README has the same).
+
 ## Parity with the CLI
 
 `tools/make_golden.py` runs the CLI's own Python functions on a set of
