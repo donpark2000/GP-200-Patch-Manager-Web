@@ -13,9 +13,12 @@ export function goldenManifest() {
   return JSON.parse(readFileSync(new URL("golden/golden.json", FIXTURES), "utf8"));
 }
 
-/** A plausible dump: the skeleton's content region, 1176 bytes like the real pedal's (journal 2026-10-02). */
+/** A plausible dump: the skeleton's content region, 1176 bytes like the real pedal's (journal 2026-10-02),
+ *  starting as every real dump does (the pedal's 6 bytes, not the file's "PARM" header; journal 2026-12-10). */
 export function baseDump() {
-  return fixtureBytes("skeleton.prst").slice(0x28, 0x28 + 1176);
+  const d = fixtureBytes("skeleton.prst").slice(0x28, 0x28 + 1176);
+  d.set([0x00, 0x00, 0x04, 0x00, 0x01, 0x00], 0);
+  return d;
 }
 
 export function dumpWithName(name, dump = baseDump()) {

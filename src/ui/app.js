@@ -4,13 +4,13 @@
 // file reads the inputs, renders, and logs. The developer test page
 // (test.html, src/ui/testpage.js) runs the same core.
 
-import { CLI_WRITE_TIMING, findGp200Ports, GP200, WRITE_TIMING } from "../core/device.js";
+import { CLI_WRITE_TIMING, connectAnswering, findGp200Ports, GP200, WRITE_TIMING } from "../core/device.js";
 import { exportWarnings, packageExport, readPatchList, readSlots } from "../core/export.js";
 import { Logger } from "../core/log.js";
 import { browserSummary, issueUrl } from "../core/report.js";
 import {
   afterNames, backupSummary, clickRange, dragRange, parseRange, parseStart, restoreConfirmText, restoreSummary,
-  screenAfterConnect, SCREENS, templateConfirmText, templateMarks, templateScreenSummary,
+  screenAfterConnect, SCREENS, templateConfirmText, templateMarks, templateScreenSummary, writeResultText,
 } from "../core/screens.js";
 import { skeletonBytes } from "../core/skeleton.js";
 import { slotToDisplayLabel, TOTAL_SLOTS } from "../core/slots.js";
@@ -418,11 +418,12 @@ async function onConnect() {
     if (state.device) state.device.close();
     log.info(`Connecting: in="${input.name}" out="${output.name}"`);
     state.device = new GP200({ input, output, log });
-    await state.device.connect();
+    await connectAnswering(state.device);
     $("port-picker").hidden = true;
     setConn(`Connected: ${input.name}`, true);
     await afterConnect();
   } catch (e) {
+    state.device?.close();
     state.device = null;
     const msg = e?.name === "SecurityError" || e?.name === "NotAllowedError"
       ? "MIDI access was blocked. Allow it from the icon in the address bar, then press “Connect to pedal” again."
@@ -440,9 +441,16 @@ async function onConnect() {
 
 async function connectFake() {
   const { fakePorts } = await import("./fake-dev.js");
-  const { input, output } = await fakePorts(log);
+  const { input, output, pedal } = await fakePorts(log);
   state.device = new GP200({ input, output, log });
-  await state.device.connect();
+  await connectAnswering(state.device);
+  // ?dev&fake only, from the console: fakeUnplug() acts as pulling the USB
+  // cable (the pedal stops answering, then the app drops it as on a port
+  // event; there is no MIDI port list to refill in fake mode).
+  window.fakeUnplug = () => {
+    pedal.output.send = () => {};
+    dropConnection("Disconnected", "The pedal was disconnected. Plug it back in and press “Connect to pedal”.");
+  };
   setConn(`Connected: ${input.name}`, true);
   await afterConnect();
 }
@@ -498,6 +506,9 @@ function onPortStateChange(e) {
  */
 function dropConnection(status, msg) {
   log.warn(`Connection dropped: ${msg}`);
+  // A confirmation still open was for this pedal: Cancel it, so nothing is
+  // written after OK to a pedal that's gone (it used to leave Restore stuck).
+  if ($("confirm").open) $("confirm").close();
   state.device?.close();
   state.device = null;
   state.names.fill(undefined); // the list shows the pedal; with no pedal, nothing
@@ -605,14 +616,15 @@ async function onRestoreFiles() {
 
 async function onRestore() {
   const { plan } = restorePlan();
-  if (!plan?.items.length || !state.device) return;
+  const device = state.device; // the write goes to the pedal this confirmation is for, or nowhere
+  if (!plan?.items.length || !device) return;
   const n = plan.items.length;
-  if (!await confirmDialog(restoreConfirmText(plan, nameOf), `Restore ${n} patch${n === 1 ? "" : "es"}`)) {
+  if (!await confirmDialog(restoreConfirmText(plan, nameOf), `Restore ${n} patch${n === 1 ? "" : "es"}`) || state.device !== device) {
     log.info("Restore cancelled at the confirmation; nothing written");
     return;
   }
   for (const w of planWarnings(plan)) log.warn(w);
-  await runWrite("restore", plan.items, `Restoring ${n} patch(es) to ${lab(plan.items[0].slot)}-${lab(plan.items.at(-1).slot)}`,
+  await runWrite(device, "restore", plan.items, `Restoring ${n} patch(es) to ${lab(plan.items[0].slot)}-${lab(plan.items.at(-1).slot)}`,
     `Restored ${n} patch${n === 1 ? "" : "es"}`);
 }
 
@@ -641,9 +653,10 @@ async function onTemplateFile() {
 
 async function onTemplate() {
   const { plan } = templatePlan();
-  if (!plan?.items.length || !state.device) return;
+  const device = state.device; // as in onRestore
+  if (!plan?.items.length || !device) return;
   const n = plan.items.length;
-  if (!await confirmDialog(templateConfirmText(plan), `Write to ${n} slot${n === 1 ? "" : "s"}`)) {
+  if (!await confirmDialog(templateConfirmText(plan), `Write to ${n} slot${n === 1 ? "" : "s"}`) || state.device !== device) {
     log.info("Template cancelled at the confirmation; nothing written");
     return;
   }
@@ -653,7 +666,7 @@ async function onTemplate() {
   let check;
   try {
     setProgress("Checking the range on the pedal before writing");
-    check = await recheckTemplate(state.device, plan, { skeleton: skeletonBytes(), log });
+    check = await recheckTemplate(device, plan, { skeleton: skeletonBytes(), log });
     for (const [s, name] of check.names) state.names[s] = name; // the list shows what was just read
   } catch (e) {
     log.error(`Template stopped: ${e?.stack ?? e}`);
@@ -669,26 +682,29 @@ async function onTemplate() {
     paint();
     return;
   }
-  await runWrite("template", plan.items, `Writing ${plan.fileName} to ${n} slot(s)`,
+  await runWrite(device, "template", plan.items, `Writing ${plan.fileName} to ${n} slot(s)`,
     `Wrote ${plan.fileName} to ${n} slot${n === 1 ? "" : "s"}`);
 }
 
 // ---- Writing (restore and template) -----------------------------------------
 
-async function runWrite(kind, items, what, doneText) {
+/** Write `items` to `device` only (the one confirmed). If it's unplugged
+ *  meanwhile, writeSlots stops at once and the result is shown on the
+ *  welcome panel (found on the real pedal, 2026-12-11). */
+async function runWrite(device, kind, items, what, doneText) {
   const n = items.length;
   state.failedSlots.clear();
   state.failedReadbacks = [];
   setBusy(kind);
   log.info(what);
   const cli = DEV && $("pacing").value === "cli";
-  state.device.timing = cli ? CLI_WRITE_TIMING : WRITE_TIMING;
+  device.timing = cli ? CLI_WRITE_TIMING : WRITE_TIMING;
   const started = performance.now();
   startTimer(started);
   setBar(0);
   let out = null;
   try {
-    out = await writeSlots(state.device, items, {
+    out = await writeSlots(device, items, {
       skeleton: skeletonBytes(),
       log,
       isCancelled: () => state.cancelRequested,
@@ -710,20 +726,19 @@ async function runWrite(kind, items, what, doneText) {
   if (out) {
     for (const r of out.failed) state.failedSlots.add(r.slot);
     state.failedReadbacks = out.failed.filter((r) => r.roundtrip);
-    const ok = out.results.length - out.failed.length;
-    const noun = kind === "restore" ? "Restored" : "Wrote";
-    if (out.failed.length) {
-      setProgress(`${noun} ${out.results.length} of ${n}: ${ok} verified, ${out.failed.length} NOT verified ` +
-        `(${out.failed.map((r) => lab(r.slot)).join(", ")}; marked in red, see Help).` +
-        (out.cancelled ? " Stopped early; the rest were not written." : ""), "failed");
-    } else if (out.cancelled) {
-      setProgress(`Stopped after ${out.results.length} of ${n}, all verified; the rest were not written.`, "failed");
-    } else {
-      setProgress(`${doneText}, all verified, in ${secs} s.`, "done");
-    }
+    const result = writeResultText({ job: kind, out, total: n, labelOf: lab, doneText, secs });
+    setProgress(result.text, result.kind);
+  }
+  $("stop").disabled = true;
+  if (state.device !== device) {
+    // Unplugged during the write: the welcome panel is showing; say there what was written.
+    $("connect-msg").textContent = `${$("prog-label").textContent} The pedal was unplugged during the write, ` +
+      "so its list couldn't be read again. Plug it back in and press “Connect to pedal”.";
+    log.warn(`The pedal was unplugged during the ${kind}`);
+    setBusy(false);
+    return;
   }
   // The list always shows the pedal: read it again, whatever happened.
-  $("stop").disabled = true;
   try {
     await refreshList("Reading the pedal again", true);
   } catch (e) {

@@ -40,6 +40,11 @@ const CHUNK_RAW = 183; // same stride the write path uses (gp200.py build_upload
 // 0, 185, ... 1110; a 1176-byte dump ends in a 66-byte chunk.
 const READ_CHUNK_RAW = 185;
 const DUMP_SHIFT = 0x28;
+// The first 6 bytes of every real dump (all raw reads, journal 2026-12-10):
+// not the file's "PARM" header, which test dumps cut from .prst files carry.
+// The fake always sends these, so no test can pass on a dump that already
+// holds the header (that hid the missing header in our files until 2026-12-10).
+export const PEDAL_DUMP_HEAD = Uint8Array.of(0x00, 0x00, 0x04, 0x00, 0x01, 0x00);
 
 export class FakePedal {
   constructor({
@@ -96,9 +101,9 @@ export class FakePedal {
       }
       const n = (this.reads.get(slot) ?? 0) + 1;
       this.reads.set(slot, n);
-      let dump = this.dumpOf(slot);
+      const dump = Uint8Array.from(this.dumpOf(slot));
+      dump.set(PEDAL_DUMP_HEAD, 0);
       if (this.unloadedReads && this._unloaded.has(slot)) {
-        dump = Uint8Array.from(dump);
         dump[this.unloadedReads.off - DUMP_SHIFT] = this.unloadedReads.value;
       }
       let chunks = FakePedal.dumpChunks(dump);

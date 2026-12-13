@@ -419,6 +419,30 @@ runs of identical patches (blank templates, factory defaults) can't show
 whether their writes landed. Step 3 therefore compares each slot with A's
 patch from the slot below, and counts how many slots really changed.
 
+## Fixes brought over from the GP-200 & GP-50 Patch Manager (2026-12-12)
+
+This app's work continues in
+[GP-200 & GP-50 Patch Manager](https://github.com/donpark2000/GP-200-GP-50-Patch-Manager)
+(its journal has the evidence). Fixes found there on a real GP-200 were
+brought back here, and the CLI got the first two as well (developer,
+2026-12-12: no known bugs left in the older apps):
+
+- **Valeton's PARM header** (`MRAP 94 04`) at 0x28 in every file saved: the
+  dump's first 6 bytes used to overwrite it, and Valeton's editor can't
+  import such a file. Restores are the same with or without it (the upload
+  starts at 0x2E). An older backup becomes importable once it is restored
+  and backed up again.
+- **Style (0x3C) of 20 or more is written as 0** ("-"), with a note:
+  such a value crashes Valeton's GP-200 software while the patch is on the
+  pedal. Style changes no sound; the file itself isn't changed.
+- **A write cut by unplugging the pedal stops at once**: the result counts
+  only verified patches and names the one that wasn't confirmed; the chosen
+  files and start slot stay for a retry. An unplug while the confirmation is
+  open cancels it.
+- **Connected only once the pedal answers** its identity query or a read
+  of 1-A.
+- **Template given a zip** says to unzip it and choose one `.prst`.
+
 ## Parity with the CLI
 
 `tools/make_golden.py` runs the CLI's own Python functions on a set of
