@@ -2959,3 +2959,7 @@ pedal and `baseDump()` start every dump with a real dump's 6 bytes.
   GP-50 app's, whose backups match the fixed CLI's export of the same slots
   byte for byte (2026-12-12) and import into Valeton's editor (2026-12-10).
 
+
+## 2026-12-13: Folders moved
+
+Folders moved (developer, 2026-12-13): the software projects now live under `C:\Users\dpark\Documents\SW-Projects\`: the three GP-200 repos and `GP-200-testing` in `Valeton-Pedal-Support\`, `Web-Games`, `Web-Games-testing` and `ai-dev-practices` directly under it. `Documents\GP-200` (backups, patches, reference) stays where it is. Paths in older entries are as they were then; CLAUDE.md has the current ones. Moved by `Documents\SW-Projects\move-projects.ps1` (run with the Claude app closed), which also copied Claude's memory for each project to its new folder's name.
