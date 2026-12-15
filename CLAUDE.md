@@ -5,7 +5,7 @@
 Do this at the start of every session, before anything else, without
 being asked (the developer's first message may just be "start"):
 
-1. Load the `software-project-standards` skill.
+1. Load the `software-project-standards` skill and its `WEB-UI.md`.
 2. Read `DESIGN.md` (decisions). In `DEV_JOURNAL.md` (reasoning, findings),
    read the "Open questions" section and the **latest "Status (start here
    next session)" entry**; the journal is long, so read older entries only
